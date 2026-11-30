@@ -2688,7 +2688,7 @@ function DkBurbuja({m}){
     </div>
   );
   if(r.tipo==="plato"&&r.plato)return <DkTarjetaPlato r={r}/>;
-  const et={dosis:["DOSIS PERSONAL · pregúntale a tu coach","#6E4A00","#FCEFD3"],medicamento:["MEDICAMENTO · tu médico","#1E4A7A","#E3ECF7"],alarma:["IMPORTANTE · consulta a tu médico","#8A2B07","#FBE3D9"]}[r.tipo]
+  const et={dosis:["FUERA DEL MATERIAL · pregúntalo en tu comunidad","#6E4A00","#FCEFD3"],medicamento:["MEDICAMENTO · tu médico","#1E4A7A","#E3ECF7"],alarma:["IMPORTANTE · consulta a tu médico","#8A2B07","#FBE3D9"]}[r.tipo]
     ||(r.fuente==="funcional"?["MEDICINA FUNCIONAL","#1E4A7A","#E3ECF7"]:["MÉTODO ERI","#1D5C38","#E3F2E8"]);
   return(
     <div style={{alignSelf:"flex-start",maxWidth:"88%",background:T.warmWhite,border:`1px solid ${T.stonePale}`,borderRadius:"4px 16px 16px 16px",padding:"10px 12px"}}>
@@ -2698,7 +2698,7 @@ function DkBurbuja({m}){
         <div style={{marginTop:10}}>
           <p style={{fontSize:13,color:T.ink,lineHeight:1.45,padding:10,borderRadius:12,border:`1.5px dashed ${T.sageLight}`,background:T.sagePale}}>{r.pregunta_coach}</p>
           <button onClick={async()=>{try{await navigator.clipboard.writeText(r.pregunta_coach);setCopiado(true);}catch{}}} style={{marginTop:8,width:"100%",minHeight:44,display:"flex",alignItems:"center",justifyContent:"center",gap:8,borderRadius:12,border:"none",background:T.sage,color:"white",fontWeight:800,fontSize:13,cursor:"pointer",fontFamily:FB}}>
-            <Copy size={15}/>{copiado?"Pregunta copiada":"Copiar pregunta para mi coach"}
+            <Copy size={15}/>{copiado?"Pregunta copiada":"Copiar pregunta para mi comunidad"}
           </button>
         </div>
       )}
@@ -2708,7 +2708,7 @@ function DkBurbuja({m}){
 
 function DkConsentimiento({onAceptar,guardando}){
   const textos=[
-    "Entiendo que DinkIA es una herramienta educativa del Método ERI. No diagnostica, no indica medicamentos ni dosis y no reemplaza a mi médico.",
+    "Entiendo que DinkIA es una herramienta educativa del Método ERI. No diagnostica, no indica medicamentos y no reemplaza a mi médico. Las dosis de suplementos que entrega son las generales sugeridas en el material del Método ERI, no una indicación personal.",
     "Autorizo a DHC SPA a usar mis datos de salud (fase, diagnósticos, síntomas y alimentos) solo para personalizar las respuestas de DinkIA.",
     "Entiendo que las fotos de mis platos se analizan y no se guardan.",
     "Sé que puedo ver, corregir o borrar mis datos de salud cuando quiera desde Mi perfil de DinkIA.",
@@ -2725,8 +2725,8 @@ function DkConsentimiento({onAceptar,guardando}){
       </div>
       <div style={{padding:"16px 16px 0",display:"flex",flexDirection:"column",gap:14}}>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-          <div style={{padding:12,borderRadius:14,background:"#E3F2E8"}}><p style={{fontSize:11,fontWeight:800,color:"#1D5C38",marginBottom:4}}>SÍ HACE</p><p style={{fontSize:12,color:T.ink,lineHeight:1.45}}>Revisa tus platos según tu fase · Te explica cómo tomar tus suplementos · Te propone cambios</p></div>
-          <div style={{padding:12,borderRadius:14,background:"#FBE3D9"}}><p style={{fontSize:11,fontWeight:800,color:"#8A2B07",marginBottom:4}}>NO HACE</p><p style={{fontSize:12,color:T.ink,lineHeight:1.45}}>Diagnosticar · Indicar medicamentos o dosis · Reemplazar a tu médico</p></div>
+          <div style={{padding:12,borderRadius:14,background:"#E3F2E8"}}><p style={{fontSize:11,fontWeight:800,color:"#1D5C38",marginBottom:4}}>SÍ HACE</p><p style={{fontSize:12,color:T.ink,lineHeight:1.45}}>Revisa tus platos según tu fase · Te explica tus suplementos y protocolos del Método ERI · Te propone cambios</p></div>
+          <div style={{padding:12,borderRadius:14,background:"#FBE3D9"}}><p style={{fontSize:11,fontWeight:800,color:"#8A2B07",marginBottom:4}}>NO HACE</p><p style={{fontSize:12,color:T.ink,lineHeight:1.45}}>Diagnosticar · Indicar medicamentos · Reemplazar a tu médico</p></div>
         </div>
         <div style={{background:T.warmWhite,borderRadius:18,padding:"6px 16px",border:`1px solid ${T.stonePale}`}}>
           {textos.map((t,i)=>(
@@ -2914,7 +2914,7 @@ function DinkIATab({profile}){
         </div>
         <button onClick={()=>setVista("perfil")} aria-label="Mi perfil intestinal" style={{width:44,height:44,borderRadius:"50%",border:"none",background:"rgba(255,255,255,0.15)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",flexShrink:0}}><Settings size={19} color="white"/></button>
       </div>
-      <p style={{fontSize:11,color:T.brownMid,textAlign:"center",padding:"8px 20px 0",lineHeight:1.5}}>DinkIA orienta según el Método ERI. Medicamentos: tu médico. Dosis: tu coach.</p>
+      <p style={{fontSize:11,color:T.brownMid,textAlign:"center",padding:"8px 20px 0",lineHeight:1.5}}>DinkIA orienta según el material del Método ERI. Medicamentos: tu médico.</p>
       <div style={{display:"flex",flexDirection:"column",gap:10,padding:"10px 12px"}} aria-live="polite">
         {msgs.map((m,i)=><DkBurbuja key={i} m={m}/>)}
         {busy&&<p style={{alignSelf:"flex-start",fontSize:13,color:T.stone,padding:"4px 6px"}}>DinkIA está escribiendo…</p>}
