@@ -30,11 +30,19 @@ function limpiarRespuesta(r) {
   return out;
 }
 
+// Si la IA no entrega un JSON completo, rescata solo el texto: la alumna nunca ve código.
 function parsear(texto) {
-  try { return JSON.parse(texto); } catch {}
-  const m = String(texto || "").match(/\{[\s\S]*\}/);
+  const t = String(texto || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
+  try { return JSON.parse(t); } catch {}
+  const m = t.match(/\{[\s\S]*\}/);
   if (m) { try { return JSON.parse(m[0]); } catch {} }
-  return { tipo: "respuesta", texto: String(texto || "") };
+  if (t.startsWith("{")) {
+    const tx = t.match(/"texto"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+    let limpio = "";
+    if (tx) { try { limpio = JSON.parse(`"${tx[1]}"`); } catch { limpio = tx[1]; } }
+    return { tipo: "respuesta", texto: limpio || "No alcancé a terminar el análisis. Envíame la foto otra vez, por favor." };
+  }
+  return { tipo: "respuesta", texto: t };
 }
 
 export default async function handler(req, res) {
@@ -93,7 +101,7 @@ export default async function handler(req, res) {
       },
       body: JSON.stringify({
         model: imagen ? MODELO_FOTO : MODELO_TEXTO,
-        max_tokens: 1200,
+        max_tokens: imagen ? 2500 : 1200,
         system: [{ type: "text", text: REGLAS_DINKIA, cache_control: { type: "ephemeral" } }],
         messages: [{ role: "user", content }],
       }),
