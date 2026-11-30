@@ -38,4 +38,6 @@ export const FASES_NOMBRE = { eliminacion: "Eliminación", restablecimiento: "Re
 export const DIAGNOSTICOS = ["Hashimoto", "Vitiligo", "SIBO", "Cándida", "Intestino permeable", "Disbiosis", "Gastritis", "H. pylori", "Celiaquía"];
 export const ESTADOS_ALIMENTO = ["tolerado", "dudas", "no_tolerado", "probando"];
 export const VERSION_CONSENTIMIENTO = "1";
-export const LIMITE_DIARIO = 4;
+// Topes diarios por alumna: las fotos cuestan ~25 veces más que el texto.
+export const LIMITE_FOTOS = 4;
+export const LIMITE_PREGUNTAS = 20;

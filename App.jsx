@@ -2884,11 +2884,11 @@ function DinkIATab({profile}){
     if(status===200&&data?.respuesta){setMsgs(m=>[...m,{r:"b",resp:data.respuesta}]);setRestantes(data.restantes);return;}
     if(status===403&&data?.error==="consentimiento"){setCarga("consentir");return;}
     const err=status===401?"Tu sesión se cerró. Vuelve a entrar con tu código de compra."
-      :status===429?"Llegaste a tus 4 consultas de hoy. Mañana se renuevan."
+      :status===429?(data?.tipo==="foto"?"Llegaste a tus 4 fotos de platos de hoy. Mañana se renuevan. Puedes seguir preguntándome por texto.":"Llegaste a tus 20 preguntas de hoy. Mañana se renuevan.")
       :status===403?"DinkIA es exclusiva del Plan Comunidad activo."
       :status===400?"No pude procesar ese mensaje o esa foto. Intenta de nuevo."
       :"DinkIA no está disponible en este momento. Intenta en unos minutos.";
-    if(status===429)setRestantes(0);
+    if(status===429&&data?.restantes)setRestantes(data.restantes);
     setMsgs(m=>[...m,{r:"e",t:err}]);
   }
 
@@ -2941,7 +2941,7 @@ function DinkIATab({profile}){
           <textarea value={texto} onChange={e=>setTexto(e.target.value.slice(0,1000))} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();enviar();}}} rows={1} placeholder={foto?"Agrega un comentario (opcional)":"Pregunta o envía una foto"} aria-label="Mensaje para DinkIA" style={{flex:1,minWidth:0,resize:"none",border:"none",outline:"none",fontSize:16,fontFamily:FB,color:T.ink,background:"transparent",padding:"11px 0",maxHeight:110}}/>
           <button onClick={()=>enviar()} disabled={busy||(!texto.trim()&&!foto)} aria-label="Enviar" style={{width:44,height:44,borderRadius:"50%",border:"none",background:busy||(!texto.trim()&&!foto)?T.stonePale:T.sage,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",flexShrink:0}}><Send size={18} color="white"/></button>
         </div>
-        {restantes!==null&&<p style={{fontSize:11,color:T.stone,textAlign:"center",marginTop:5}}>Te quedan {restantes} consultas hoy</p>}
+        {restantes&&typeof restantes==="object"&&<p style={{fontSize:11,color:T.stone,textAlign:"center",marginTop:5}}>Hoy te quedan 📸 {restantes.fotos} {restantes.fotos===1?"foto":"fotos"} · 💬 {restantes.preguntas} {restantes.preguntas===1?"pregunta":"preguntas"}</p>}
       </div>
     </div>
   );

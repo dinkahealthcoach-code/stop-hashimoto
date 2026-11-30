@@ -1,7 +1,7 @@
 // DinkIA: responde con las reglas del Método ERI y el perfil de la alumna. Solo Plan Comunidad.
 // No guarda conversaciones ni fotos: solo cuenta las consultas del día.
 import { sb, exigirSesion } from "./_lib/seguridad.js";
-import { REGLAS_DINKIA, FASES_NOMBRE, LIMITE_DIARIO } from "./_lib/reglas-dinkia.js";
+import { REGLAS_DINKIA, FASES_NOMBRE, LIMITE_FOTOS, LIMITE_PREGUNTAS } from "./_lib/reglas-dinkia.js";
 
 const MODELO_FOTO = "claude-sonnet-5-5";
 const MODELO_TEXTO = "claude-haiku-5-5";
@@ -58,11 +58,20 @@ export default async function handler(req, res) {
   const perfil = Array.isArray(p.data) ? p.data[0] : null;
   if (!perfil?.consentimiento_at) return res.status(403).json({ error: "consentimiento" });
 
-  // Tope diario (se cuenta en la base de datos, no en el celular).
-  const u = await sb("POST", "rpc/dinkia_consumir", { p_email: s.email });
-  const usadas = Number(u.data) || 0;
-  if (usadas > LIMITE_DIARIO) {
-    return res.status(429).json({ error: "limite", restantes: 0 });
+  // Topes diarios separados: fotos y preguntas (se cuentan en la base de datos, no en el celular).
+  const u = await sb("POST", "rpc/dinkia_consumir2", { p_email: s.email, p_foto: !!imagen });
+  if (!u.ok || !u.data || typeof u.data !== "object") {
+    console.error("DinkIA contador:", u.status);
+    return res.status(503).json({ error: "ia_no_disponible" });
+  }
+  const fotosUsadas = Number(u.data.fotos) || 0;
+  const preguntasUsadas = Number(u.data.textos) || 0;
+  const restantes = {
+    fotos: Math.max(0, LIMITE_FOTOS - fotosUsadas),
+    preguntas: Math.max(0, LIMITE_PREGUNTAS - preguntasUsadas),
+  };
+  if (imagen ? fotosUsadas > LIMITE_FOTOS : preguntasUsadas > LIMITE_PREGUNTAS) {
+    return res.status(429).json({ error: "limite", tipo: imagen ? "foto" : "texto", restantes });
   }
 
   const reintro = (perfil.reintroducidos || []).map((r) => `${r.nombre} (${r.estado})`).join(", ") || "ninguno";
@@ -95,7 +104,7 @@ export default async function handler(req, res) {
       return res.status(502).json({ error: "ia_no_disponible" });
     }
     const salida = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
-    return res.status(200).json({ respuesta: limpiarRespuesta(parsear(salida)), restantes: Math.max(0, LIMITE_DIARIO - usadas) });
+    return res.status(200).json({ respuesta: limpiarRespuesta(parsear(salida)), restantes });
   } catch (e) {
     return res.status(502).json({ error: "ia_no_disponible" });
   }
