@@ -2941,7 +2941,7 @@ function DinkIATab({profile}){
           <textarea value={texto} onChange={e=>setTexto(e.target.value.slice(0,1000))} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();enviar();}}} rows={1} placeholder={foto?"Agrega un comentario (opcional)":"Pregunta o envía una foto"} aria-label="Mensaje para DinkIA" style={{flex:1,minWidth:0,resize:"none",border:"none",outline:"none",fontSize:16,fontFamily:FB,color:T.ink,background:"transparent",padding:"11px 0",maxHeight:110}}/>
           <button onClick={()=>enviar()} disabled={busy||(!texto.trim()&&!foto)} aria-label="Enviar" style={{width:44,height:44,borderRadius:"50%",border:"none",background:busy||(!texto.trim()&&!foto)?T.stonePale:T.sage,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",flexShrink:0}}><Send size={18} color="white"/></button>
         </div>
-        {restantes&&typeof restantes==="object"&&<p style={{fontSize:11,color:T.stone,textAlign:"center",marginTop:5}}>Hoy te quedan 📸 {restantes.fotos} {restantes.fotos===1?"foto":"fotos"} · 💬 {restantes.preguntas} {restantes.preguntas===1?"pregunta":"preguntas"}</p>}
+        {restantes&&typeof restantes==="object"&&<p style={{fontSize:11,color:T.stone,textAlign:"center",margin:"5px auto 0",width:"fit-content",background:"#E7ECE6",borderRadius:10,padding:"3px 10px",boxShadow:"0 0 0 6px #E7ECE6"}}>Hoy te quedan 📸 {restantes.fotos} {restantes.fotos===1?"foto":"fotos"} · 💬 {restantes.preguntas} {restantes.preguntas===1?"pregunta":"preguntas"}</p>}
       </div>
     </div>
   );
