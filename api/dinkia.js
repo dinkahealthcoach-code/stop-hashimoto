@@ -30,17 +30,31 @@ function limpiarRespuesta(r) {
   return out;
 }
 
-// Si la IA no entrega un JSON completo, rescata solo el texto: la alumna nunca ve código.
+// Si la IA no entrega un JSON válido (comillas sin escapar, saltos de línea, respuesta cortada),
+// rescata los campos de texto: la alumna nunca ve código.
+const CAMPOS = "tipo|texto|fuente|pregunta_coach|plato";
+function campo(t, nombre) {
+  const re = new RegExp(`"${nombre}"\\s*:\\s*"([\\s\\S]*?)"\\s*(?:,\\s*"(?:${CAMPOS})"|\\}\\s*$)`);
+  const m = t.match(re);
+  if (!m) return "";
+  return m[1].replace(/\\n/g, "\n").replace(/\\"/g, '"').replace(/\\\\/g, "\\").trim();
+}
 function parsear(texto) {
-  const t = String(texto || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
+  const t = String(texto || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
   try { return JSON.parse(t); } catch {}
   const m = t.match(/\{[\s\S]*\}/);
   if (m) { try { return JSON.parse(m[0]); } catch {} }
   if (t.startsWith("{")) {
-    const tx = t.match(/"texto"\s*:\s*"((?:[^"\\]|\\.)*)"/);
-    let limpio = "";
-    if (tx) { try { limpio = JSON.parse(`"${tx[1]}"`); } catch { limpio = tx[1]; } }
-    return { tipo: "respuesta", texto: limpio || "No alcancé a terminar el análisis. Envíame la foto otra vez, por favor." };
+    let tx = campo(t, "texto");
+    if (!tx) {
+      const a = t.match(/"texto"\s*:\s*"([\s\S]*)/);
+      if (a) tx = a[1].replace(/"\s*[,}][\s\S]*$/, "").replace(/\\n/g, "\n").replace(/\\"/g, '"').trim();
+    }
+    const tipo = campo(t, "tipo");
+    const out = { tipo: tipo === "dosis" || tipo === "medicamento" || tipo === "alarma" ? tipo : "respuesta", texto: tx || "No alcancé a terminar la respuesta. Pregúntamelo otra vez, por favor.", fuente: campo(t, "fuente") === "funcional" ? "funcional" : "metodo" };
+    const pc = campo(t, "pregunta_coach");
+    if (pc) out.pregunta_coach = pc;
+    return out;
   }
   return { tipo: "respuesta", texto: t };
 }
@@ -101,7 +115,7 @@ export default async function handler(req, res) {
       },
       body: JSON.stringify({
         model: imagen ? MODELO_FOTO : MODELO_TEXTO,
-        max_tokens: imagen ? 2500 : 1200,
+        max_tokens: imagen ? 2500 : 1800,
         system: [{ type: "text", text: REGLAS_DINKIA, cache_control: { type: "ephemeral" } }],
         messages: [{ role: "user", content }],
       }),
@@ -112,6 +126,7 @@ export default async function handler(req, res) {
       return res.status(502).json({ error: "ia_no_disponible" });
     }
     const salida = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+    if (data.stop_reason === "max_tokens") console.error("DinkIA: respuesta cortada", imagen ? "foto" : "texto", salida.length);
     return res.status(200).json({ respuesta: limpiarRespuesta(parsear(salida)), restantes });
   } catch (e) {
     return res.status(502).json({ error: "ia_no_disponible" });
