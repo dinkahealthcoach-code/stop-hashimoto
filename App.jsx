@@ -1,7 +1,7 @@
 import { useState, useReducer, useRef, useEffect } from "react";
 import { Leaf, ShoppingBag, ChefHat, User, Camera, CheckCircle, XCircle,
   ChevronRight, ChevronLeft, Flame, AlertCircle, RefreshCw, Sparkles,
-  Clock, Heart, Trash2, BookOpen, Soup } from "lucide-react";
+  Clock, Heart, Trash2, BookOpen, Soup, MessageCircle, Send, X, Copy, LogOut, Settings } from "lucide-react";
 
 const T = {
   sage:"#4E7153", sageMid:"#6B9470", sageLight:"#B8D4BB", sagePale:"#EBF3EC",
@@ -20,21 +20,29 @@ const FREE_RECIPES_LIMIT = 3; // 3 recetas de almuerzo solamente
 const PREMIUM_RECIPES_PER_CAT = 2; // 2 recetas por categoría
 
 // ── MEMBERSHIP HELPERS ────────────────────────────────────────────────────────
-async function getMembership(email){
-  if(!email){
-    // Fallback: leer email guardado localmente
-    try{const cached=localStorage.getItem("membership:status");if(cached){const p=JSON.parse(cached);if(p?.email)return getMembership(p.email);}return null;}catch{return null;}
-  }
+async function getMembership(){
+  // La membresía SOLO se lee desde la sesión segura del servidor (cookie protegida).
   try{
-    const r=await fetch("/api/verify-membership",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email})});
-    const data=await r.json();
-    const mem={type:data?.membership==="premium"?"premium":"free",plan_type:data?.plan_type||"general",email,checkedAt:Date.now()};
-    localStorage.setItem("membership:status",JSON.stringify(mem));
-    return mem;
+    const r=await fetch("/api/sesion",{credentials:"same-origin",cache:"no-store"});
+    const d=await r.json();
+    if(d?.activa){
+      const mem={type:d.membership==="premium"?"premium":"free",plan_type:d.plan_type||"general",email:d.email,checkedAt:Date.now()};
+      localStorage.setItem("membership:status",JSON.stringify(mem));
+      return mem;
+    }
+    // Sin sesión: el plan gratuito se mantiene; un plan pagado debe entrar con su código de compra.
+    try{const c=JSON.parse(localStorage.getItem("membership:status")||"null");if(c?.type==="free"&&!c.email)return c;}catch{}
+    try{localStorage.removeItem("membership:status");}catch{}
+    return null;
   }catch{
-    // Si falla la red, usar caché local
+    // Sin conexión: usar la copia local (el servidor igual exige sesión para todo dato).
     try{const cached=localStorage.getItem("membership:status");return cached?JSON.parse(cached):null;}catch{return null;}
   }
+}
+async function cerrarSesion(){
+  try{await fetch("/api/sesion",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({accion:"salir"}),credentials:"same-origin"});}catch{}
+  try{localStorage.removeItem("membership:status");}catch{}
+  window.location.reload();
 }
 async function setMembership(data){try{localStorage.setItem("membership:status",JSON.stringify(data));}catch{}}
 
@@ -49,9 +57,11 @@ async function getFromDB(table,email){
 // ── PAYWALL SCREEN ────────────────────────────────────────────────────────────
 function PaywallScreen({onActivate}){
   const [code,setCode]=useState("");
+  const [compra,setCompra]=useState("");
   const [loading,setLoading]=useState(false);
   const [err,setErr]=useState(null);
   const [tab,setTab]=useState("planes"); // planes | codigo
+  const [ayudaCodigo,setAyudaCodigo]=useState(false);
   const [showAlumnaCheck,setShowAlumnaCheck]=useState(false);
   const [alumnaEmail,setAlumnaEmail]=useState("");
   const [alumnaLoading,setAlumnaLoading]=useState(false);
@@ -79,18 +89,19 @@ function PaywallScreen({onActivate}){
   }
 
   async function handleCode(){
-    if(!code.trim()){setErr("Ingresa tu email de compra.");return;}
-    if(!code.includes("@")){setErr("Ingresa un email válido.");return;}
+    const email=code.toLowerCase().trim();
+    if(!email.includes("@")){setErr("Ingresa el email con el que compraste.");return;}
+    if(!/^hp/i.test(compra.trim())){setErr("Ingresa tu código de compra de Hotmart (empieza con HP).");return;}
     setLoading(true);setErr(null);
     try{
-      const r=await fetch("/api/verify-membership",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:code.toLowerCase().trim()})});
+      const r=await fetch("/api/acceder",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({email,codigo:compra})});
       const data=await r.json();
-      if(data?.membership==="premium"){
-        const mem={type:"premium",plan_type:data?.plan_type||"general",email:code.toLowerCase().trim(),activatedAt:Date.now()};
+      if(r.ok&&data?.ok){
+        const mem={type:"premium",plan_type:data.plan_type||"general",email:data.email,activatedAt:Date.now()};
         await setMembership(mem);
         onActivate("premium");
       } else {
-        setErr("Email no encontrado. Verifica que sea el mismo con el que realizaste tu compra.");
+        setErr(data?.error||"No pudimos verificar tu compra. Intenta de nuevo.");
       }
     }catch{
       setErr("Error de conexión. Intenta de nuevo en unos segundos.");
@@ -208,8 +219,24 @@ function PaywallScreen({onActivate}){
         <div style={{width:"100%",maxWidth:340}}>
           <div style={{borderRadius:20,background:"white",border:`1px solid ${T.stonePale}`,padding:"24px",boxShadow:"0 2px 12px rgba(0,0,0,0.06)"}}>
             <p style={{fontSize:14,fontWeight:700,color:T.ink,marginBottom:4}}>Activar acceso</p>
-            <p style={{fontSize:12,color:T.stone,marginBottom:20,lineHeight:1.6}}>Ingresa el email con el que realizaste tu compra.</p>
-            <input value={code} onChange={e=>setCode(e.target.value)} placeholder="tu@email.com" style={{width:"100%",padding:"14px 16px",borderRadius:14,border:`1.5px solid ${T.stoneMid}`,background:T.cream,color:T.ink,fontSize:14,fontFamily:FB,boxSizing:"border-box",outline:"none"}}/>
+            <p style={{fontSize:12,color:T.stone,marginBottom:20,lineHeight:1.6}}>Ingresa el email de tu compra y tu <b>código de compra de Hotmart</b>. Solo lo pedimos la primera vez en cada dispositivo.</p>
+            <label htmlFor="acc-email" style={{fontSize:11,fontWeight:700,color:T.stone,display:"block",marginBottom:6}}>Email de compra</label>
+            <input id="acc-email" type="email" autoComplete="email" value={code} onChange={e=>setCode(e.target.value)} placeholder="tu@email.com" style={{width:"100%",padding:"14px 16px",borderRadius:14,border:`1.5px solid ${T.stoneMid}`,background:T.cream,color:T.ink,fontSize:16,fontFamily:FB,boxSizing:"border-box",outline:"none"}}/>
+            <label htmlFor="acc-codigo" style={{fontSize:11,fontWeight:700,color:T.stone,display:"block",margin:"14px 0 6px"}}>Código de compra</label>
+            <input id="acc-codigo" autoCapitalize="characters" autoComplete="off" value={compra} onChange={e=>setCompra(e.target.value)} placeholder="HP1234567890" style={{width:"100%",padding:"14px 16px",borderRadius:14,border:`1.5px solid ${T.stoneMid}`,background:T.cream,color:T.ink,fontSize:16,fontFamily:FB,boxSizing:"border-box",outline:"none",letterSpacing:"0.04em"}}/>
+            <button type="button" onClick={()=>setAyudaCodigo(v=>!v)} aria-expanded={ayudaCodigo} style={{background:"none",border:"none",padding:0,marginTop:10,color:T.terra,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:FB,textDecoration:"underline",textUnderlineOffset:3}}>
+              {ayudaCodigo?"Ocultar ayuda":"¿No encuentras tu código?"}
+            </button>
+            {ayudaCodigo&&(
+              <div style={{marginTop:10,padding:"14px 14px 12px",borderRadius:14,background:T.cream,border:`1px solid ${T.stonePale}`}}>
+                <p style={{fontSize:12,fontWeight:700,color:T.ink,marginBottom:8}}>Tienes dos formas de encontrarlo:</p>
+                <p style={{fontSize:12,color:T.ink,lineHeight:1.55,marginBottom:4}}><b>1. En tu correo</b></p>
+                <p style={{fontSize:12,color:T.stone,lineHeight:1.55,marginBottom:10}}>Busca en tu bandeja (y en spam o promociones) la palabra <b>Hotmart</b>. En el correo de tu pago aparece como <b>Transacción</b>: empieza con <b>HP</b> seguido de números (ejemplo: HP1234567890).</p>
+                <p style={{fontSize:12,color:T.ink,lineHeight:1.55,marginBottom:4}}><b>2. En tu cuenta Hotmart</b></p>
+                <p style={{fontSize:12,color:T.stone,lineHeight:1.55,marginBottom:10}}>Entra a <a href="https://consumer.hotmart.com" target="_blank" rel="noopener noreferrer" style={{color:T.terra,fontWeight:700}}>consumer.hotmart.com</a> con el correo de tu compra → <b>Mis compras</b> → toca el Plan Comunidad. Ahí verás el código que empieza con <b>HP</b>.</p>
+                <p style={{fontSize:11,color:T.stone,lineHeight:1.5}}>💡 Sirve el código de <b>cualquiera</b> de tus pagos mensuales. Usa el <b>mismo correo</b> con el que pagaste en Hotmart.</p>
+              </div>
+            )}
             {err&&<p style={{fontSize:12,color:T.terra,marginTop:8}}>{err}</p>}
             <button onClick={handleCode} disabled={loading} style={{width:"100%",marginTop:14,padding:"14px",borderRadius:14,border:"none",background:loading?T.stonePale:`linear-gradient(135deg,${T.terra},${T.terraLight})`,color:loading?T.stone:"white",fontSize:14,fontWeight:700,cursor:loading?"not-allowed":"pointer",fontFamily:FB}}>
               {loading?"Verificando…":"Activar acceso →"}
@@ -853,7 +880,7 @@ function ProfileAvatar({size=48,profile,onGoProfile}){
 }
 
 // ── HOME ──────────────────────────────────────────────────────────────────────
-function HomeTab({state,goTo,isPremium,onUpgrade}){
+function HomeTab({state,goTo,isPremium,onUpgrade,planType}){
   const {profile,pantry,recipesHistory}=state;
   const hr=new Date().getHours();
   const greet=hr<12?"Buenos días":hr<20?"Buenas tardes":"Buenas noches";
@@ -889,6 +916,15 @@ function HomeTab({state,goTo,isPremium,onUpgrade}){
 
       {/* BIENESTAR DEL DÍA */}
       <BienestarSection/>
+
+      {/* DINKIA — solo Plan Comunidad */}
+      {planType==="community"&&isPremium&&(
+        <button onClick={()=>goTo("dinkia")} style={{width:"100%",display:"flex",alignItems:"center",gap:14,padding:"18px 20px",borderRadius:22,background:`linear-gradient(135deg,${T.sage},${T.sageMid})`,border:"none",cursor:"pointer",marginBottom:16,boxShadow:`0 8px 24px ${T.sage}44`,textAlign:"left"}}>
+          <div style={{width:44,height:44,borderRadius:"50%",background:"white",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,fontFamily:FD,fontWeight:700,fontSize:20,color:T.sage}}>D</div>
+          <div style={{flex:1}}><p style={{fontSize:15,fontWeight:700,color:"white",fontFamily:FB}}>Pregúntale a DinkIA</p><p style={{fontSize:12,color:"rgba(255,255,255,0.8)",marginTop:2,lineHeight:1.4}}>Sube la foto de tu plato y te digo cómo va según tu fase</p></div>
+          <ChevronRight size={18} color="white"/>
+        </button>
+      )}
 
       {/* ACCESOS RÁPIDOS */}
       <button onClick={()=>goTo("recipes")} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",padding:"18px 20px",borderRadius:22,background:T.warmWhite,border:`1px solid ${T.stonePale}`,cursor:"pointer",marginBottom:16}}>
@@ -1597,6 +1633,9 @@ function ProfileTab({state,dispatch,isPremium,planType,onUpgrade}){
         <p style={{fontSize:12,color:T.stone,lineHeight:1.6,marginBottom:12}}>Accede al protocolo completo de suplementos para Hashimoto con dosis, horarios e interacciones.</p>
         <button onClick={onUpgrade} style={{padding:"10px 20px",borderRadius:12,border:"none",background:`linear-gradient(135deg,${T.terra},${T.terraLight})`,color:"white",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:FB}}>Desbloquear con Premium →</button>
       </div>}
+
+      {/* CERRAR SESIÓN */}
+      {isPremium&&<button onClick={cerrarSesion} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"center",gap:8,padding:"13px",borderRadius:18,border:`1px solid ${T.stoneMid}`,background:T.warmWhite,color:T.brown,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:FB,marginBottom:12}}><LogOut size={16}/> Cerrar sesión en este dispositivo</button>}
 
       {/* DARSE DE BAJA */}
       <div style={{borderRadius:20,background:T.warmWhite,border:`1px solid ${T.stonePale}`,padding:"16px",marginBottom:12}}>
@@ -2514,14 +2553,22 @@ function MacrosTab({isPremium, onUpgrade, email}){
 }
 
 // ── TAB BAR ───────────────────────────────────────────────────────────────────
-function TabBar({active,setActive}){
-  const tabs=[{id:"home",Icon:Heart,label:"Inicio"},{id:"pantry",Icon:ShoppingBag,label:"Despensa"},{id:"recipes",Icon:ChefHat,label:"Recetas"},{id:"macros",Icon:Flame,label:"Macros"},{id:"sintomas",Icon:AlertCircle,label:"Síntomas"},{id:"profile",Icon:User,label:"Perfil"}];
+function TabBar({active,setActive,conDinkia}){
+  const tabs=[{id:"home",Icon:Heart,label:"Inicio"},{id:"pantry",Icon:ShoppingBag,label:"Despensa"},...(conDinkia?[{id:"dinkia",Icon:MessageCircle,label:"DinkIA",destacada:true}]:[]),{id:"recipes",Icon:ChefHat,label:"Recetas"},{id:"sintomas",Icon:AlertCircle,label:"Síntomas"},{id:"profile",Icon:User,label:"Perfil"}];
   return(
     <nav style={{position:"fixed",bottom:0,left:0,right:0,zIndex:100,background:T.warmWhite,borderTop:`1px solid ${T.stonePale}`,display:"flex",justifyContent:"space-around",paddingTop:10,paddingBottom:"max(env(safe-area-inset-bottom),14px)"}}>
-      {tabs.map(({id,Icon,label})=>{
+      {tabs.map(({id,Icon,label,destacada})=>{
         const on=active===id;
+        if(destacada)return(
+          <button key={id} onClick={()=>setActive(id)} aria-label="DinkIA" style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4,background:"none",border:"none",cursor:"pointer",padding:"0 8px",marginTop:-22}}>
+            <div style={{width:54,height:54,borderRadius:"50%",background:`linear-gradient(135deg,${T.sage},${T.sageMid})`,display:"flex",alignItems:"center",justifyContent:"center",boxShadow:`0 6px 18px ${T.sage}66`,border:`3px solid ${T.warmWhite}`}}>
+              <MessageCircle size={22} color="white"/>
+            </div>
+            <span style={{fontSize:10,fontWeight:800,color:T.sage,fontFamily:FB}}>{label}</span>
+          </button>
+        );
         return(
-          <button key={id} onClick={()=>setActive(id)} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4,background:"none",border:"none",cursor:"pointer",padding:"0 12px"}}>
+          <button key={id} onClick={()=>setActive(id)} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4,background:"none",border:"none",cursor:"pointer",padding:"0 8px"}}>
             <div style={{width:40,height:40,borderRadius:14,background:on?T.sage:"transparent",display:"flex",alignItems:"center",justifyContent:"center",transition:"all .2s",transform:on?"scale(1.05)":"scale(1)"}}>
               <Icon size={18} color={on?"white":T.stoneMid}/>
             </div>
@@ -2530,6 +2577,373 @@ function TabBar({active,setActive}){
         );
       })}
     </nav>
+  );
+}
+
+// ── RECETAS + MACROS (Macros pasa a ser una sección de Recetas) ─────────────────
+function RecetasYMacros({state,dispatch,isPremium,planType,onUpgrade,email}){
+  const [vista,setVista]=useState("recetas");
+  return(
+    <div>
+      <div style={{position:"sticky",top:0,zIndex:50,background:T.cream,padding:"max(env(safe-area-inset-top),14px) 20px 8px",fontFamily:FB}}>
+        <div role="tablist" style={{display:"flex",background:T.stonePale,borderRadius:14,padding:4}}>
+          {[["recetas","Recetas"],["macros","Macros"]].map(([id,label])=>(
+            <button key={id} role="tab" aria-selected={vista===id} onClick={()=>setVista(id)} style={{flex:1,minHeight:40,borderRadius:11,border:"none",background:vista===id?T.warmWhite:"transparent",color:vista===id?T.brown:T.stone,fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:FB,boxShadow:vista===id?"0 2px 8px rgba(0,0,0,0.08)":"none"}}>{label}</button>
+          ))}
+        </div>
+      </div>
+      {vista==="recetas"
+        ?<RecipesTab state={state} dispatch={dispatch} isPremium={isPremium} planType={planType} onUpgrade={onUpgrade}/>
+        :<MacrosTab isPremium={isPremium} onUpgrade={onUpgrade} email={email}/>}
+    </div>
+  );
+}
+
+// ── DINKIA · asistente del Método ERI (solo Plan Comunidad) ───────────────────
+const DK_FASES=[["eliminacion","Eliminación"],["restablecimiento","Restablecimiento"],["introduccion","Introducción"]];
+const DK_DX=["Hashimoto","Vitiligo","SIBO","Cándida","Intestino permeable","Disbiosis","Gastritis","H. pylori","Celiaquía"];
+const DK_ESTADOS={tolerado:["Tolerado","#1D5C38","#E3F2E8"],dudas:["Con dudas","#6E4A00","#FCEFD3"],no_tolerado:["No tolerado","#8A2B07","#FBE3D9"],probando:["Probando","#3D4752","#EEF0F2"]};
+const DK_ORDEN_ESTADOS=["probando","tolerado","dudas","no_tolerado"];
+const DK_SEMAFORO={si:["Sí","#1D5C38","#E3F2E8"],cuidado:["Con cuidado","#6E4A00","#FCEFD3"],evita:["Evita","#8A2B07","#FBE3D9"]};
+const DK_PREGUNTAS=["¿A qué hora tomo mis suplementos?","¿Qué desayuno puedo hacer en mi fase?","¿Por qué el estrés me inflama?"];
+const DK_FASE_APP={"Eliminación":"eliminacion","Reintroducción":"introduccion","Mantenimiento":"introduccion"};
+
+async function dkApi(url,body){
+  try{
+    const r=await fetch(url,{method:body?"POST":"GET",headers:body?{"Content-Type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined,credentials:"same-origin",cache:"no-store"});
+    let data=null;try{data=await r.json();}catch{}
+    return {status:r.status,data};
+  }catch{return {status:0,data:null};}
+}
+
+// Achica la foto en el celular (máx. 1000 px) antes de enviarla: más rápido y más barato.
+function dkAchicarFoto(file){
+  return new Promise((ok,fail)=>{
+    const u=URL.createObjectURL(file);const img=new Image();
+    img.onload=()=>{
+      const k=Math.min(1,1000/Math.max(img.naturalWidth,img.naturalHeight));
+      const c=document.createElement("canvas");c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);
+      c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);
+      const url=c.toDataURL("image/jpeg",0.82);ok({url,datos:url.split(",")[1],tipo:"image/jpeg"});
+    };
+    img.onerror=()=>{URL.revokeObjectURL(u);fail(new Error("foto"));};
+    img.src=u;
+  });
+}
+
+function DkEtiqueta({texto,color,fondo}){
+  return <span style={{display:"inline-block",fontSize:11,fontWeight:800,letterSpacing:"0.04em",padding:"4px 9px",borderRadius:9,background:fondo,color,marginBottom:8}}>{texto}</span>;
+}
+
+function DkTarjetaPlato({r}){
+  const p=r.plato||{};const sc=Math.max(0,Math.min(100,Number(p.puntaje)||0));
+  const col=sc>=75?T.ok:sc>=50?"#B7791F":"#C2410C";
+  return(
+    <div style={{alignSelf:"flex-start",width:"100%",maxWidth:360,background:T.warmWhite,border:`1px solid ${T.stonePale}`,borderRadius:"4px 18px 18px 18px",overflow:"hidden",boxShadow:"0 1px 2px rgba(0,0,0,0.06)"}}>
+      <div style={{display:"flex",alignItems:"center",gap:14,padding:14,background:T.sagePale}}>
+        <div role="img" aria-label={`Puntaje antiinflamatorio ${sc} de 100`} style={{width:72,height:72,borderRadius:"50%",flexShrink:0,background:`conic-gradient(${col} ${sc*3.6}deg, ${T.stonePale} 0)`,display:"flex",alignItems:"center",justifyContent:"center"}}>
+          <div style={{width:56,height:56,borderRadius:"50%",background:T.sagePale,display:"flex",alignItems:"center",justifyContent:"center",fontFamily:FD,fontWeight:700,fontSize:22,color:col}}>{sc}</div>
+        </div>
+        <div><p style={{fontSize:10,fontWeight:800,letterSpacing:"0.12em",color:T.sage,textTransform:"uppercase"}}>Análisis de tu plato</p><p style={{fontFamily:FD,fontSize:16,fontWeight:700,color:T.brown,marginTop:4,lineHeight:1.25}}>{p.titulo||"Tu plato"}</p></div>
+      </div>
+      <div style={{padding:"2px 14px"}}>
+        {(p.items||[]).map((it,i)=>{const e=DK_SEMAFORO[it.estado]||DK_SEMAFORO.si;return(
+          <div key={i} style={{padding:"10px 0",borderTop:i?`1px solid ${T.stonePale}`:"none"}}>
+            <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center"}}>
+              <p style={{fontSize:14,fontWeight:700,color:T.ink}}>{it.nombre}</p>
+              <span style={{fontSize:11,fontWeight:800,padding:"3px 9px",borderRadius:10,background:e[2],color:e[1],whiteSpace:"nowrap"}}>{e[0]}</span>
+            </div>
+            {(it.regla||it.nota)&&<p style={{fontSize:12,color:T.brownMid,marginTop:3,lineHeight:1.45}}>{it.regla&&<b style={{color:T.ink}}>{it.regla} · </b>}{it.nota}</p>}
+          </div>
+        );})}
+      </div>
+      {(p.cambios||[]).length>0&&(
+        <div style={{margin:"6px 12px 12px",padding:12,borderRadius:14,background:T.sagePale}}>
+          <p style={{fontFamily:FD,fontSize:14,fontWeight:700,color:T.sage,marginBottom:6}}>Cámbialo así</p>
+          {p.cambios.map((c,i)=><p key={i} style={{fontSize:13,color:T.ink,padding:"3px 0",lineHeight:1.4}}><s style={{color:"#8A2B07"}}>{c.de}</s> → <b>{c.a}</b></p>)}
+        </div>
+      )}
+      {r.texto&&<p style={{fontSize:12,color:T.brownMid,padding:"0 14px 12px",lineHeight:1.5}}>{r.texto}</p>}
+    </div>
+  );
+}
+
+function DkBurbuja({m}){
+  const [copiado,setCopiado]=useState(false);
+  if(m.r==="u")return(
+    <div style={{alignSelf:"flex-end",maxWidth:"85%",background:"#D3EEDC",borderRadius:"16px 4px 16px 16px",padding:m.foto?4:"10px 12px"}}>
+      {m.foto&&<img src={m.foto} alt="Foto del plato enviada" style={{display:"block",width:220,maxWidth:"100%",borderRadius:12}}/>}
+      {m.t&&<p style={{fontSize:14,color:T.ink,lineHeight:1.45,padding:m.foto?"8px 8px 4px":0,whiteSpace:"pre-wrap"}}>{m.t}</p>}
+    </div>
+  );
+  if(m.r==="e")return(
+    <div style={{alignSelf:"flex-start",maxWidth:"88%",background:"#FBE3D9",borderRadius:"4px 16px 16px 16px",padding:"10px 12px"}}>
+      <p style={{fontSize:13,color:"#8A2B07",lineHeight:1.5}}>{m.t}</p>
+    </div>
+  );
+  const r=m.resp;
+  if(!r)return(
+    <div style={{alignSelf:"flex-start",maxWidth:"88%",background:T.warmWhite,border:`1px solid ${T.stonePale}`,borderRadius:"4px 16px 16px 16px",padding:"10px 12px"}}>
+      <p style={{fontSize:14,color:T.ink,lineHeight:1.5}}>{m.t}</p>
+    </div>
+  );
+  if(r.tipo==="plato"&&r.plato)return <DkTarjetaPlato r={r}/>;
+  const et={dosis:["FUERA DEL MATERIAL · pregúntalo en tu comunidad","#6E4A00","#FCEFD3"],medicamento:["MEDICAMENTO · tu médico","#1E4A7A","#E3ECF7"],alarma:["IMPORTANTE · consulta a tu médico","#8A2B07","#FBE3D9"]}[r.tipo]
+    ||(r.fuente==="funcional"?["MEDICINA FUNCIONAL","#1E4A7A","#E3ECF7"]:["MÉTODO ERI","#1D5C38","#E3F2E8"]);
+  return(
+    <div style={{alignSelf:"flex-start",maxWidth:"88%",background:T.warmWhite,border:`1px solid ${T.stonePale}`,borderRadius:"4px 16px 16px 16px",padding:"10px 12px"}}>
+      <DkEtiqueta texto={et[0]} color={et[1]} fondo={et[2]}/>
+      <p style={{fontSize:14,color:T.ink,lineHeight:1.5,whiteSpace:"pre-wrap"}}>{r.texto}</p>
+      {r.tipo==="dosis"&&r.pregunta_coach&&(
+        <div style={{marginTop:10}}>
+          <p style={{fontSize:13,color:T.ink,lineHeight:1.45,padding:10,borderRadius:12,border:`1.5px dashed ${T.sageLight}`,background:T.sagePale}}>{r.pregunta_coach}</p>
+          <button onClick={async()=>{try{await navigator.clipboard.writeText(r.pregunta_coach);setCopiado(true);}catch{}}} style={{marginTop:8,width:"100%",minHeight:44,display:"flex",alignItems:"center",justifyContent:"center",gap:8,borderRadius:12,border:"none",background:T.sage,color:"white",fontWeight:800,fontSize:13,cursor:"pointer",fontFamily:FB}}>
+            <Copy size={15}/>{copiado?"Pregunta copiada":"Copiar pregunta para mi comunidad"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DkConsentimiento({onAceptar,guardando}){
+  const textos=[
+    "Entiendo que DinkIA es una herramienta educativa del Método ERI. No diagnostica, no indica medicamentos y no reemplaza a mi médico. Las dosis de suplementos que entrega son las generales sugeridas en el material del Método ERI, no una indicación personal.",
+    "Autorizo a DHC SPA a usar mis datos de salud (fase, diagnósticos, síntomas y alimentos) solo para personalizar las respuestas de DinkIA.",
+    "Entiendo que las fotos de mis platos se analizan y no se guardan.",
+    "Sé que puedo ver, corregir o borrar mis datos de salud cuando quiera desde Mi perfil de DinkIA.",
+  ];
+  const [checks,setChecks]=useState([false,false,false,false]);
+  const [anon,setAnon]=useState(false);
+  const [info,setInfo]=useState(false);
+  const listo=checks.every(Boolean);
+  return(
+    <div style={{padding:"0 0 120px",fontFamily:FB,background:T.cream,minHeight:"100svh"}}>
+      <div style={{background:`linear-gradient(135deg,${T.sage},${T.sageMid})`,color:"white",padding:"max(env(safe-area-inset-top),40px) 22px 24px"}}>
+        <h1 style={{fontFamily:FD,fontSize:26,fontWeight:700,lineHeight:1.15,marginBottom:8}}>Antes de hablar con DinkIA</h1>
+        <p style={{fontSize:14,lineHeight:1.55,color:"rgba(255,255,255,0.85)"}}>DinkIA usa tu perfil para darte respuestas a tu medida. Por eso necesitamos tu autorización para tratar tus datos de salud.</p>
+      </div>
+      <div style={{padding:"16px 16px 0",display:"flex",flexDirection:"column",gap:14}}>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+          <div style={{padding:12,borderRadius:14,background:"#E3F2E8"}}><p style={{fontSize:11,fontWeight:800,color:"#1D5C38",marginBottom:4}}>SÍ HACE</p><p style={{fontSize:12,color:T.ink,lineHeight:1.45}}>Revisa tus platos según tu fase · Te explica tus suplementos y protocolos del Método ERI · Te propone cambios</p></div>
+          <div style={{padding:12,borderRadius:14,background:"#FBE3D9"}}><p style={{fontSize:11,fontWeight:800,color:"#8A2B07",marginBottom:4}}>NO HACE</p><p style={{fontSize:12,color:T.ink,lineHeight:1.45}}>Diagnosticar · Indicar medicamentos · Reemplazar a tu médico</p></div>
+        </div>
+        <div style={{background:T.warmWhite,borderRadius:18,padding:"6px 16px",border:`1px solid ${T.stonePale}`}}>
+          {textos.map((t,i)=>(
+            <label key={i} style={{display:"flex",gap:12,alignItems:"flex-start",padding:"12px 0",borderTop:i?`1px solid ${T.stonePale}`:"none",cursor:"pointer"}}>
+              <input type="checkbox" checked={checks[i]} onChange={()=>setChecks(c=>c.map((v,j)=>j===i?!v:v))} style={{width:22,height:22,flexShrink:0,marginTop:1,accentColor:T.sage}}/>
+              <span style={{fontSize:13,lineHeight:1.5,color:T.ink}}>{t}</span>
+            </label>
+          ))}
+          <label style={{display:"flex",gap:12,alignItems:"flex-start",padding:"12px 0",borderTop:`1px solid ${T.stonePale}`,cursor:"pointer"}}>
+            <input type="checkbox" checked={anon} onChange={()=>setAnon(v=>!v)} style={{width:22,height:22,flexShrink:0,marginTop:1,accentColor:T.sage}}/>
+            <span style={{fontSize:13,lineHeight:1.5,color:T.stone}}><b style={{color:T.ink}}>Opcional:</b> acepto que mis datos se usen de forma anónima para mejorar el Método ERI.</span>
+          </label>
+        </div>
+        <div style={{background:T.warmWhite,borderRadius:18,border:`1px solid ${T.stonePale}`,overflow:"hidden"}}>
+          <button onClick={()=>setInfo(v=>!v)} aria-expanded={info} style={{width:"100%",minHeight:50,padding:"0 16px",display:"flex",justifyContent:"space-between",alignItems:"center",border:"none",background:"transparent",fontFamily:FB,fontSize:14,fontWeight:800,color:T.sage,cursor:"pointer"}}>Qué datos usa DinkIA y quién los ve <ChevronRight size={16} style={{transform:info?"rotate(90deg)":"none"}}/></button>
+          {info&&<div style={{padding:"0 16px 14px",fontSize:12,lineHeight:1.55,color:T.brownMid,display:"flex",flexDirection:"column",gap:8}}>
+            <p><b style={{color:T.ink}}>Qué datos:</b> tu fase ERI, diagnósticos, restricción FODMAP, alimentos reintroducidos y tus mensajes a DinkIA.</p>
+            <p><b style={{color:T.ink}}>Para qué:</b> solo para personalizar las respuestas. No se venden ni se usan para publicidad.</p>
+            <p><b style={{color:T.ink}}>Quién los ve:</b> DHC SPA, responsable de los datos. Tus mensajes se procesan con un proveedor de inteligencia artificial para responderte; las conversaciones no se guardan en la app.</p>
+            <p><b style={{color:T.ink}}>Fotos:</b> se analizan en el momento y no se guardan.</p>
+            <p><b style={{color:T.ink}}>Tus derechos:</b> puedes ver, corregir o borrar tus datos y retirar esta autorización cuando quieras desde Mi perfil de DinkIA, o escribiendo al soporte de Stop Hashimoto.</p>
+          </div>}
+        </div>
+        <button onClick={()=>listo&&onAceptar(anon)} disabled={!listo||guardando} style={{minHeight:54,borderRadius:16,border:"none",background:listo?T.sage:T.stonePale,color:listo?"white":T.stone,fontSize:15,fontWeight:800,cursor:listo?"pointer":"not-allowed",fontFamily:FB}}>
+          {guardando?"Guardando…":listo?"Aceptar y hablar con DinkIA":"Confirma los 4 puntos para continuar"}
+        </button>
+        <p style={{textAlign:"center",fontSize:11,color:T.stone}}>Versión 1 · noviembre 2026 · DHC SPA</p>
+      </div>
+    </div>
+  );
+}
+
+function DkPerfil({perfil,onGuardar,onBorrar,onVolver}){
+  const [fase,setFase]=useState(perfil?.fase||"eliminacion");
+  const [dx,setDx]=useState(perfil?.diagnosticos||[]);
+  const [fodmap,setFodmap]=useState(!!perfil?.fodmap);
+  const [reint,setReint]=useState(perfil?.reintroducidos||[]);
+  const [nuevo,setNuevo]=useState("");
+  const [estado,setEstado]=useState(null);
+  const [confirmarBorrar,setConfirmarBorrar]=useState(false);
+  const tocarDx=d=>{setDx(l=>l.includes(d)?l.filter(x=>x!==d):[...l,d]);if(d==="SIBO"&&!dx.includes(d))setFodmap(true);setEstado(null);};
+  async function guardar(){setEstado("guardando");const ok=await onGuardar({fase,diagnosticos:dx,fodmap,reintroducidos:reint});setEstado(ok?"ok":"error");}
+  const tarjeta={background:T.warmWhite,borderRadius:18,padding:16,border:`1px solid ${T.stonePale}`,display:"flex",flexDirection:"column",gap:10};
+  return(
+    <div style={{padding:"max(env(safe-area-inset-top),20px) 16px 120px",fontFamily:FB,background:T.cream,minHeight:"100svh",display:"flex",flexDirection:"column",gap:14}}>
+      <button onClick={onVolver} style={{alignSelf:"flex-start",display:"flex",alignItems:"center",gap:6,background:"none",border:"none",color:T.stone,fontSize:13,fontWeight:700,cursor:"pointer",minHeight:44,padding:0,fontFamily:FB}}><ChevronLeft size={16}/> Volver al chat</button>
+      <h1 style={{fontFamily:FD,fontSize:24,color:T.brown,fontWeight:700}}>Mi perfil intestinal</h1>
+      <p style={{fontSize:13,color:T.stone,marginTop:-8}}>DinkIA usa estos datos en cada respuesta.</p>
+      <div style={tarjeta}>
+        <p style={{fontFamily:FD,fontSize:16,fontWeight:700,color:T.brown}}>Mi fase del Método ERI</p>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:4,background:T.stonePale,padding:4,borderRadius:14}}>
+          {DK_FASES.map(([id,n])=><button key={id} aria-pressed={fase===id} onClick={()=>{setFase(id);setEstado(null);}} style={{minHeight:48,borderRadius:11,border:"none",background:fase===id?T.sage:"transparent",color:fase===id?"white":T.brownMid,fontWeight:700,fontSize:12,cursor:"pointer",fontFamily:FB}}>{n}</button>)}
+        </div>
+      </div>
+      <div style={tarjeta}>
+        <p style={{fontFamily:FD,fontSize:16,fontWeight:700,color:T.brown}}>Mis diagnósticos</p>
+        <p style={{fontSize:12,color:T.stone,marginTop:-6}}>Marca los que te confirmó tu médico.</p>
+        <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+          {DK_DX.map(d=>{const on=dx.includes(d);return <button key={d} aria-pressed={on} onClick={()=>tocarDx(d)} style={{minHeight:38,padding:"0 13px",borderRadius:19,border:`1.5px solid ${on?"#8FB0D6":T.stonePale}`,background:on?"#E3ECF7":"transparent",color:on?"#1E4A7A":T.brownMid,fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:FB}}>{on?"✓ ":""}{d}</button>;})}
+        </div>
+      </div>
+      <label style={{...tarjeta,flexDirection:"row",alignItems:"center",justifyContent:"space-between",background:fodmap?"#FDF3E4":T.warmWhite,cursor:"pointer"}}>
+        <span><span style={{display:"block",fontFamily:FD,fontSize:16,fontWeight:700,color:T.brown}}>Restricción FODMAP</span><span style={{fontSize:12,color:T.stone,lineHeight:1.4}}>{fodmap?"Activa: DinkIA te avisa de alimentos altos en FODMAP y porciones seguras.":"Actívala si te indicaron alimentación baja en FODMAP."}</span></span>
+        <input type="checkbox" checked={fodmap} onChange={()=>{setFodmap(v=>!v);setEstado(null);}} style={{width:26,height:26,flexShrink:0,accentColor:T.terra}}/>
+      </label>
+      <div style={tarjeta}>
+        <p style={{fontFamily:FD,fontSize:16,fontWeight:700,color:T.brown}}>Alimentos reintroducidos</p>
+        {fase!=="introduccion"?<p style={{fontSize:12,color:T.stone,lineHeight:1.5}}>Se activa cuando pases a la fase de Introducción.</p>:<>
+          <p style={{fontSize:12,color:T.stone,marginTop:-6}}>Toca el estado para cambiarlo.</p>
+          {reint.map((x,i)=>{const e=DK_ESTADOS[x.estado]||DK_ESTADOS.probando;return(
+            <div key={i} style={{display:"flex",alignItems:"center",gap:8,paddingTop:8,borderTop:`1px solid ${T.stonePale}`}}>
+              <p style={{flex:1,fontSize:14,fontWeight:700,color:T.ink}}>{x.nombre}</p>
+              <button onClick={()=>{setReint(l=>l.map((y,j)=>j===i?{...y,estado:DK_ORDEN_ESTADOS[(DK_ORDEN_ESTADOS.indexOf(y.estado)+1)%4]}:y));setEstado(null);}} style={{minHeight:36,minWidth:104,borderRadius:18,border:"none",background:e[2],color:e[1],fontWeight:800,fontSize:12,cursor:"pointer",fontFamily:FB}}>{e[0]}</button>
+              <button aria-label={`Quitar ${x.nombre}`} onClick={()=>{setReint(l=>l.filter((_,j)=>j!==i));setEstado(null);}} style={{width:36,height:36,borderRadius:"50%",border:"none",background:T.stonePale,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><X size={14} color={T.stone}/></button>
+            </div>
+          );})}
+          <div style={{display:"flex",gap:8}}>
+            <input value={nuevo} onChange={e=>setNuevo(e.target.value)} placeholder="Ej: yema de huevo" aria-label="Nuevo alimento" style={{flex:1,minWidth:0,padding:"12px",borderRadius:12,border:`1.5px solid ${T.stonePale}`,fontSize:16,fontFamily:FB,background:T.cream,color:T.ink}}/>
+            <button onClick={()=>{const n=nuevo.trim();if(!n)return;setReint(l=>[...l,{nombre:n.slice(0,60),estado:"probando",fecha:new Date().toISOString().slice(0,10)}]);setNuevo("");setEstado(null);}} style={{minHeight:44,padding:"0 14px",borderRadius:12,border:"none",background:T.sage,color:"white",fontWeight:800,cursor:"pointer",fontFamily:FB}}>Agregar</button>
+          </div>
+        </>}
+      </div>
+      {estado==="ok"&&<p role="status" style={{padding:"10px 12px",borderRadius:12,background:"#E3F2E8",color:"#1D5C38",fontSize:13,fontWeight:700}}>Guardado. DinkIA ya responde con tu perfil nuevo.</p>}
+      {estado==="error"&&<p role="status" style={{padding:"10px 12px",borderRadius:12,background:"#FBE3D9",color:"#8A2B07",fontSize:13,fontWeight:700}}>No se pudo guardar. Revisa tu conexión e intenta de nuevo.</p>}
+      <button onClick={guardar} disabled={estado==="guardando"} style={{minHeight:52,borderRadius:16,border:"none",background:T.sage,color:"white",fontSize:15,fontWeight:800,cursor:"pointer",fontFamily:FB}}>{estado==="guardando"?"Guardando…":"Guardar cambios"}</button>
+      {confirmarBorrar?(
+        <div style={{borderRadius:16,background:"#FDECEA",padding:14}}>
+          <p style={{fontSize:13,fontWeight:700,color:T.error,marginBottom:10,lineHeight:1.45}}>¿Borrar tu perfil intestinal y tu autorización? DinkIA te pedirá autorizar de nuevo para usarla.</p>
+          <div style={{display:"flex",gap:8}}>
+            <button onClick={onBorrar} style={{flex:1,minHeight:44,borderRadius:12,border:"none",background:T.error,color:"white",fontWeight:700,cursor:"pointer",fontFamily:FB}}>Sí, borrar</button>
+            <button onClick={()=>setConfirmarBorrar(false)} style={{flex:1,minHeight:44,borderRadius:12,border:"none",background:T.stonePale,color:T.brown,fontWeight:700,cursor:"pointer",fontFamily:FB}}>Cancelar</button>
+          </div>
+        </div>
+      ):<button onClick={()=>setConfirmarBorrar(true)} style={{minHeight:44,borderRadius:14,border:`1px solid ${T.stoneMid}`,background:"transparent",color:T.stone,fontSize:13,cursor:"pointer",fontFamily:FB}}>Borrar mis datos de salud</button>}
+    </div>
+  );
+}
+
+function DinkIATab({profile}){
+  const [carga,setCarga]=useState("cargando"); // cargando | sin_sesion | consentir | listo | error
+  const [perfil,setPerfil]=useState(null);
+  const [vista,setVista]=useState("chat");
+  const [guardando,setGuardando]=useState(false);
+  const [msgs,setMsgs]=useState([{r:"b",t:"Hola, soy DinkIA. Mándame una foto de tu plato y te digo cómo va según tu fase y tu intestino. También puedes preguntarme cómo tomar tus suplementos."}]);
+  const [texto,setTexto]=useState("");
+  const [foto,setFoto]=useState(null);
+  const [busy,setBusy]=useState(false);
+  const [restantes,setRestantes]=useState(null);
+  const finRef=useRef(null);const fileRef=useRef(null);
+
+  async function cargar(){
+    setCarga("cargando");
+    const {status,data}=await dkApi("/api/perfil-intestinal");
+    if(status===401){setCarga("sin_sesion");return;}
+    if(status!==200){setCarga("error");return;}
+    setPerfil(data?.perfil||null);
+    setCarga(data?.perfil?.consentimiento_at?"listo":"consentir");
+  }
+  useEffect(()=>{cargar();},[]);
+  useEffect(()=>{finRef.current?.scrollIntoView({behavior:"smooth",block:"end"});},[msgs,busy]);
+
+  async function aceptar(anon){
+    setGuardando(true);
+    const yaTenia=!!perfil;
+    const r=await dkApi("/api/perfil-intestinal",{accion:"consentir",uso_anonimo:anon});
+    if(r.status===200&&!yaTenia){
+      await dkApi("/api/perfil-intestinal",{accion:"guardar",fase:DK_FASE_APP[profile?.fase_eri]||"eliminacion",diagnosticos:["Hashimoto"],fodmap:false,reintroducidos:[]});
+    }
+    setGuardando(false);
+    await cargar();
+    if(!yaTenia)setVista("perfil");
+  }
+  async function guardarPerfil(d){
+    const r=await dkApi("/api/perfil-intestinal",{accion:"guardar",...d});
+    if(r.status===200){setPerfil(p=>({...(p||{}),...d}));return true;}
+    return false;
+  }
+  async function borrarDatos(){
+    await dkApi("/api/perfil-intestinal",{accion:"borrar"});
+    setPerfil(null);setVista("chat");setCarga("consentir");
+  }
+  async function elegirFoto(e){
+    const f=e.target.files?.[0];if(!f)return;
+    try{setFoto(await dkAchicarFoto(f));}catch{setMsgs(m=>[...m,{r:"e",t:"No pude leer esa foto. Prueba con otra."}]);}
+  }
+  async function enviar(q){
+    const t=(q??texto).trim();const f=foto;
+    if(busy||(!t&&!f))return;
+    const historial=msgs.filter(m=>m.r!=="e").slice(-6).map(m=>({r:m.r==="u"?"u":"b",t:m.r==="u"?`${m.t||""}${m.foto?" [foto de plato]":""}`:(m.resp?.texto||m.resp?.plato?.titulo||m.t||"")}));
+    setMsgs(m=>[...m,{r:"u",t:t||(f?"¿Cómo va mi plato?":""),foto:f?.url}]);
+    setTexto("");setFoto(null);if(fileRef.current)fileRef.current.value="";
+    setBusy(true);
+    const {status,data}=await dkApi("/api/dinkia",{mensaje:t||(f?"¿Cómo va mi plato?":""),imagen:f?{tipo:f.tipo,datos:f.datos}:null,historial});
+    setBusy(false);
+    if(status===200&&data?.respuesta){setMsgs(m=>[...m,{r:"b",resp:data.respuesta}]);setRestantes(data.restantes);return;}
+    if(status===403&&data?.error==="consentimiento"){setCarga("consentir");return;}
+    const err=status===401?"Tu sesión se cerró. Vuelve a entrar con tu código de compra."
+      :status===429?(data?.tipo==="foto"?"Llegaste a tus 4 fotos de platos de hoy. Mañana se renuevan. Puedes seguir preguntándome por texto.":"Llegaste a tus 20 preguntas de hoy. Mañana se renuevan.")
+      :status===403?"DinkIA es exclusiva del Plan Comunidad activo."
+      :status===400?"No pude procesar ese mensaje o esa foto. Intenta de nuevo."
+      :"DinkIA no está disponible en este momento. Intenta en unos minutos.";
+    if(status===429&&data?.restantes)setRestantes(data.restantes);
+    setMsgs(m=>[...m,{r:"e",t:err}]);
+  }
+
+  if(carga==="cargando")return <div style={{minHeight:"80svh",display:"flex",alignItems:"center",justifyContent:"center"}}><Spin msg="Abriendo DinkIA…"/></div>;
+  if(carga==="sin_sesion"||carga==="error")return(
+    <div style={{padding:"80px 24px",fontFamily:FB,textAlign:"center"}}>
+      <p style={{fontFamily:FD,fontSize:20,color:T.brown,fontWeight:700,marginBottom:8}}>{carga==="sin_sesion"?"Vuelve a entrar":"No pudimos abrir DinkIA"}</p>
+      <p style={{fontSize:13,color:T.stone,lineHeight:1.6,marginBottom:18}}>{carga==="sin_sesion"?"Por seguridad, entra con tu email y tu código de compra de Hotmart.":"Revisa tu conexión e intenta de nuevo."}</p>
+      <button onClick={carga==="sin_sesion"?cerrarSesion:cargar} style={{minHeight:48,padding:"0 22px",borderRadius:14,border:"none",background:T.sage,color:"white",fontWeight:800,cursor:"pointer",fontFamily:FB}}>{carga==="sin_sesion"?"Entrar":"Reintentar"}</button>
+    </div>
+  );
+  if(carga==="consentir")return <DkConsentimiento onAceptar={aceptar} guardando={guardando}/>;
+  if(vista==="perfil")return <DkPerfil perfil={perfil} onGuardar={guardarPerfil} onBorrar={borrarDatos} onVolver={()=>setVista("chat")}/>;
+
+  const faseNombre=(DK_FASES.find(f=>f[0]===perfil?.fase)||DK_FASES[0])[1];
+  return(
+    <div style={{fontFamily:FB,background:"#E7ECE6",minHeight:"100svh",paddingBottom:"calc(190px + env(safe-area-inset-bottom))"}}>
+      <div style={{position:"sticky",top:0,zIndex:60,background:T.sage,color:"white",padding:"max(env(safe-area-inset-top),14px) 14px 12px",display:"flex",alignItems:"center",gap:12}}>
+        <div aria-hidden="true" style={{width:42,height:42,borderRadius:"50%",background:"white",color:T.sage,display:"flex",alignItems:"center",justifyContent:"center",fontFamily:FD,fontWeight:700,fontSize:19,flexShrink:0}}>D</div>
+        <div style={{flex:1,minWidth:0}}>
+          <p style={{fontSize:16,fontWeight:800}}>DinkIA · Stop Hashimoto</p>
+          <p style={{fontSize:12,color:"rgba(255,255,255,0.8)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{busy?"escribiendo…":`${faseNombre}${(perfil?.diagnosticos||[]).length?" · "+perfil.diagnosticos.join(", "):""}${perfil?.fodmap?" · FODMAP":""}`}</p>
+        </div>
+        <button onClick={()=>setVista("perfil")} aria-label="Mi perfil intestinal" style={{width:44,height:44,borderRadius:"50%",border:"none",background:"rgba(255,255,255,0.15)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",flexShrink:0}}><Settings size={19} color="white"/></button>
+      </div>
+      <p style={{fontSize:11,color:T.brownMid,textAlign:"center",padding:"8px 20px 0",lineHeight:1.5}}>DinkIA orienta según el material del Método ERI. Medicamentos: tu médico.</p>
+      <div style={{display:"flex",flexDirection:"column",gap:10,padding:"10px 12px"}} aria-live="polite">
+        {msgs.map((m,i)=><DkBurbuja key={i} m={m}/>)}
+        {busy&&<p style={{alignSelf:"flex-start",fontSize:13,color:T.stone,padding:"4px 6px"}}>DinkIA está escribiendo…</p>}
+        <div ref={finRef}/>
+      </div>
+      <div style={{position:"fixed",left:0,right:0,bottom:"calc(84px + env(safe-area-inset-bottom))",zIndex:90,maxWidth:480,margin:"0 auto",padding:"0 10px"}}>
+        {msgs.length<=1&&!foto&&(
+          <div style={{display:"flex",gap:6,overflowX:"auto",paddingBottom:8}}>
+            {DK_PREGUNTAS.map(q=><button key={q} onClick={()=>enviar(q)} style={{flexShrink:0,minHeight:36,padding:"0 12px",borderRadius:18,border:`1.5px solid ${T.sageLight}`,background:T.warmWhite,color:T.sage,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:FB}}>{q}</button>)}
+          </div>
+        )}
+        {foto&&(
+          <div style={{display:"flex",alignItems:"center",gap:8,background:T.warmWhite,borderRadius:14,padding:6,marginBottom:6,boxShadow:"0 2px 8px rgba(0,0,0,0.08)"}}>
+            <img src={foto.url} alt="Foto del plato lista para enviar" style={{width:44,height:44,objectFit:"cover",borderRadius:10}}/>
+            <span style={{flex:1,fontSize:13,color:T.brownMid}}>Foto lista para enviar</span>
+            <button aria-label="Quitar foto" onClick={()=>{setFoto(null);if(fileRef.current)fileRef.current.value="";}} style={{width:36,height:36,borderRadius:"50%",border:"none",background:T.stonePale,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><X size={15} color={T.stone}/></button>
+          </div>
+        )}
+        <div style={{display:"flex",alignItems:"flex-end",gap:8,background:T.warmWhite,borderRadius:24,padding:"6px 6px 6px 8px",boxShadow:"0 4px 16px rgba(0,0,0,0.10)"}}>
+          <label aria-label="Enviar foto del plato" style={{width:44,height:44,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",flexShrink:0,position:"relative"}}>
+            <Camera size={21} color={T.sage}/>
+            <input ref={fileRef} type="file" accept="image/*" onChange={elegirFoto} style={{position:"absolute",inset:0,opacity:0,cursor:"pointer"}}/>
+          </label>
+          <textarea value={texto} onChange={e=>setTexto(e.target.value.slice(0,1000))} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();enviar();}}} rows={1} placeholder={foto?"Agrega un comentario (opcional)":"Pregunta o envía una foto"} aria-label="Mensaje para DinkIA" style={{flex:1,minWidth:0,resize:"none",border:"none",outline:"none",fontSize:16,fontFamily:FB,color:T.ink,background:"transparent",padding:"11px 0",maxHeight:110}}/>
+          <button onClick={()=>enviar()} disabled={busy||(!texto.trim()&&!foto)} aria-label="Enviar" style={{width:44,height:44,borderRadius:"50%",border:"none",background:busy||(!texto.trim()&&!foto)?T.stonePale:T.sage,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",flexShrink:0}}><Send size={18} color="white"/></button>
+        </div>
+        {restantes&&typeof restantes==="object"&&<p style={{fontSize:11,color:T.stone,textAlign:"center",margin:"5px auto 0",width:"fit-content",background:"#E7ECE6",borderRadius:10,padding:"3px 10px",boxShadow:"0 0 0 6px #E7ECE6"}}>Hoy te quedan 📸 {restantes.fotos} {restantes.fotos===1?"foto":"fotos"} · 💬 {restantes.preguntas} {restantes.preguntas===1?"pregunta":"preguntas"}</p>}
+      </div>
+    </div>
   );
 }
 
@@ -2614,6 +3028,7 @@ export default function StopHashimoto(){
 
   const isPremium=membership?.type==="premium";
   const planType=membership?.plan_type||"general"; // "general" | "community"
+  const conDinkia=isPremium&&planType==="community";
 
   if(!ready)return<div style={{minHeight:"100svh",background:`linear-gradient(160deg,${T.sagePale} 0%,${T.cream} 100%)`,display:"flex",alignItems:"center",justifyContent:"center"}}><Spin msg="Cargando Stop Hashimoto®…"/></div>;
 
@@ -2627,13 +3042,13 @@ export default function StopHashimoto(){
 
   return(
     <div style={{minHeight:"100svh",background:T.cream,maxWidth:480,margin:"0 auto",position:"relative"}}>
-      {tab==="home"&&<HomeTab state={state} dispatch={dispatch} goTo={setTab} isPremium={isPremium} onUpgrade={()=>setShowPaywall(true)}/>}
+      {tab==="home"&&<HomeTab state={state} dispatch={dispatch} goTo={setTab} isPremium={isPremium} planType={planType} onUpgrade={()=>setShowPaywall(true)}/>}
       {tab==="pantry"&&<PantryTab state={state} dispatch={dispatch} isPremium={isPremium} onUpgrade={()=>setShowPaywall(true)}/>}
-      {tab==="recipes"&&<RecipesTab state={state} dispatch={dispatch} isPremium={isPremium} planType={planType} onUpgrade={()=>setShowPaywall(true)}/>}
-      {tab==="macros"&&<MacrosTab isPremium={isPremium} onUpgrade={()=>setShowPaywall(true)} email={membership?.email}/>}
+      {tab==="recipes"&&<RecetasYMacros state={state} dispatch={dispatch} isPremium={isPremium} planType={planType} onUpgrade={()=>setShowPaywall(true)} email={membership?.email}/>}
+      {tab==="dinkia"&&conDinkia&&<DinkIATab profile={state.profile} onIrPerfilApp={()=>setTab("profile")}/>}
       {tab==="sintomas"&&<SintomasTab isPremium={isPremium} onUpgrade={()=>setShowPaywall(true)}/>}
       {tab==="profile"&&<ProfileTab state={state} dispatch={dispatch} isPremium={isPremium} planType={planType} onUpgrade={()=>setShowPaywall(true)}/>}
-      <TabBar active={tab} setActive={setTab}/>
+      <TabBar active={tab} setActive={setTab} conDinkia={conDinkia}/>
     </div>
   );
 }
